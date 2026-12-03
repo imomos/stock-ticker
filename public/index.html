@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ticker">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="Live stock market ticker. Standalone — not connected to Link or mOmO.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>TICKER</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">TICKER</div>
+    <div id="market-status" class="status status-unknown" aria-live="polite">—</div>
+    <div id="clock" class="clock"></div>
+  </header>
+
+  <div class="tape" aria-label="Live ticker tape">
+    <div class="tape-viewport">
+      <div class="tape-track" id="tape"></div>
+    </div>
+  </div>
+
+  <main>
+    <form id="add-form" class="add-row" autocomplete="off">
+      <label class="sr-only" for="add-symbol">Add symbol</label>
+      <input id="add-symbol" name="symbol" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ADD SYMBOL" inputmode="text">
+      <button type="submit" id="add-btn">ADD</button>
+      <button type="button" id="reset-btn">RESET</button>
+    </form>
+    <p id="add-error" class="add-error" hidden></p>
+    <p id="source-note" class="source-note">Prices from public feeds. Freshness is labeled on each quote.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-sym">SYMBOL</th>
+            <th class="num">PRICE</th>
+            <th class="num">CHG</th>
+            <th class="num">% CHG</th>
+            <th class="num hide-sm">HIGH</th>
+            <th class="num hide-sm">LOW</th>
+            <th class="num hide-sm">VOLUME</th>
+            <th class="col-x"></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div id="overlay" class="overlay hidden" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head">
+        <div>
+          <h2 id="sheet-title">—</h2>
+          <p id="sheet-sub" class="sheet-sub"></p>
+        </div>
+        <button type="button" id="sheet-close" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <p id="sheet-price" class="sheet-price">—</p>
+      <div class="chart-wrap">
+        <canvas id="chart" width="800" height="360" aria-label="Intraday price chart"></canvas>
+        <p id="chart-empty" class="chart-empty hidden">Chart unavailable</p>
+        <div id="crosshair" class="crosshair hidden"></div>
+      </div>
+      <dl id="stats" class="stats"></dl>
+    </div>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

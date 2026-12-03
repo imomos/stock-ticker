@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ticker">
+  <rect width="512" height="512" fill="#000"/>
+  <rect x="36" y="36" width="440" height="440" fill="none" stroke="#FFCC00" stroke-width="16"/>
+  <polyline fill="none" stroke="#00E676" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" points="80,340 160,280 220,300 300,180 360,210 430,120"/>
+  <circle cx="430" cy="120" r="18" fill="#FFCC00"/>
+  <text x="80" y="120" fill="#FFCC00" font-family="Menlo, Consolas, monospace" font-size="72" font-weight="700">T</text>
+</svg>
