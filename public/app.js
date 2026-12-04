@@ -385,7 +385,7 @@ function renderStats(q, chart) {
     ['VOLUME', q?.ok ? formatVolume(q.volume) : '—'],
     ['FRESHNESS', q?.ok ? freshnessLabel(q) : 'unavailable'],
     ...(q?.ok && q.ext && q.ext.price != null ? [[q.ext.kind === 'PRE' ? 'PRE-MARKET' : 'AFTER HOURS', extText(q).replace(/^(AH|PRE) /, '')]] : [['EXTENDED HRS', q?.ok && q.session ? 'none reported' : (q?.ok ? 'n/a (not in pre/post session)' : '—')]]),
-    ['SOURCE', [q?.source, chart?.source].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || '—'],
+    ['SOURCE', [...new Set([q?.source, chart?.source].filter(Boolean).flatMap((v) => v.split(' · ')))].join(' · ') || '—'],
   ];
   statsEl.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
 }
