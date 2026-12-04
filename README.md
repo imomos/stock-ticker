@@ -55,6 +55,14 @@ Refresh is every 5 seconds while the tab is visible (30 seconds if the tab is hi
 - Practice fills are simulated: market orders fill at the ask (buy) or bid (sell); a limit order fills at your limit if it is inside the bid–ask range or better, otherwise it is saved as a working practice order that is **not** auto-filled. Stop and trailing orders are saved but never auto-trigger. No fees or commissions; short positions reserve strike x 100 x contracts as collateral.
 - Symbols with no listed options (BTC-USD, CL=F, ^TNX) show **unavailable** in the ticket.
 
+### Upload screenshot
+
+The Trade ticket has an **Upload screenshot** button. You pick a photo of a brokerage option ticket or positions screen (for example `SPY JAN 15 2027 $735 PUT`, `Option · Buy · 13 · Jan 15, 2027 $735 Put`, or an OCC-style symbol such as `-SPY270115P735`). The image is read **in the browser** with Tesseract.js (loaded only when you use the button, from a public CDN). The screenshot is **not** uploaded to this app's server.
+
+A “Here's what I read” panel then shows the parsed fields so you can edit them and tap **Apply**. If a labeled limit/order price is present it is offered as the price; other dollar amounts (last/mark, average cost, total value) are shown as “also read” and are **not** used as the order price unless you tap **Use as price**. If the expiration or strike is not in the live Nasdaq chain, the app says so and snaps to the closest listed value. Unread fields stay blank (the ticket may still fill mid from the live quote after you apply).
+
+Parser unit tests: `npm test`.
+
 ## Notes
 
 - Crypto trades around the clock; the session label is still the US equity session.

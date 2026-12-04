@@ -84,3 +84,22 @@ select.t-sel { background-image: linear-gradient(45deg, transparent 50%, var(--a
 .pv span { color: var(--amber-dim); } .pv b { color: #ffe066; text-align: right; }
 .pv-btns { margin-top: 12px; }
 @media (min-width: 700px) { .t-panel { height: min(100%, 940px); align-self: center; border: 1px solid var(--amber-soft); } }
+
+#t-upload { font-size: 11px; letter-spacing: 0.06em; padding: 8px 10px; white-space: nowrap; }
+.t-symform { flex-wrap: wrap; }
+.t-msg.warn { color: var(--amber); }
+.tread { max-height: 88vh; }
+.t-read-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 10px 0; }
+.t-read-grid .fld.full { grid-column: 1 / -1; }
+.t-read-notes { color: var(--amber); font-size: 12px; margin: 0 0 10px 18px; }
+.t-read-extras { border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 10px; }
+.t-extra-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
+.t-extra-row span { color: var(--muted); flex: 1; }
+.t-extra-row b { color: #ffe066; }
+.t-extra-row button { font: inherit; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: var(--amber); background: #000; border: 1px solid var(--amber); padding: 4px 8px; cursor: pointer; }
+.t-raw { margin: 10px 0; color: var(--muted); font-size: 12px; }
+.t-raw pre { white-space: pre-wrap; font: inherit; font-size: 11px; color: var(--amber-dim); max-height: 140px; overflow: auto; margin-top: 6px; }
+@media (max-width: 700px) {
+  .t-read-grid { grid-template-columns: 1fr; }
+  #t-upload { flex: 1 1 100%; }
+}

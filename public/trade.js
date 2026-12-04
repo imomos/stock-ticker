@@ -207,7 +207,7 @@
       <div class="t-top"><button type="button" class="icon-btn" id="t-close" aria-label="Close">✕</button><div class="t-title">Trade</div><span class="t-badge">PRACTICE</span></div>
       <div class="t-scroll">
         <div class="t-banner">PRACTICE ONLY — paper money. No real orders. No brokerage connection.</div>
-        <form id="t-symform" class="t-symform" autocomplete="off"><input id="t-symin" list="t-syms" value="${esc(S.symbol)}" maxlength="6" autocapitalize="characters" aria-label="Symbol"><datalist id="t-syms">${(window.__symbols ? window.__symbols() : []).filter((x) => !NO_OPTIONS.has(x)).map((x) => `<option value="${esc(x)}">`).join('')}</datalist><button type="submit">LOAD</button></form>
+        <form id="t-symform" class="t-symform" autocomplete="off"><input id="t-symin" list="t-syms" value="${esc(S.symbol)}" maxlength="6" autocapitalize="characters" aria-label="Symbol"><datalist id="t-syms">${(window.__symbols ? window.__symbols() : []).filter((x) => !NO_OPTIONS.has(x)).map((x) => `<option value="${esc(x)}">`).join('')}</datalist><button type="submit">LOAD</button><button type="button" id="t-upload">UPLOAD SCREENSHOT</button><input id="t-file" type="file" accept="image/*" hidden></form>
         <div id="t-head" class="t-headbox"></div>
         <div id="t-acct" class="t-acct"></div>
         <div class="t-sec"><span class="t-lab">Strategy</span><select id="t-strategy" class="t-sel small"><option>Calls / Puts</option></select></div>
@@ -393,6 +393,7 @@
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.id === 't-close') return closeTrade();
+    if (t.id === 't-upload') { document.getElementById('t-file').click(); return; }
     if (t.id === 't-action') return actionSheet();
     if (t.id === 't-otype') return orderTypeSheet();
     if (t.id === 't-preview') return preview();
@@ -409,6 +410,7 @@
   });
   root.addEventListener('change', async (e) => {
     const id = e.target.id;
+    if (id === 't-file') { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) handleScreenshot(f); return; }
     if (id === 't-exp') { S.exp = e.target.value; S.chain = null; S.priceTouched = false; await loadChain(true); render(); }
     else if (id === 't-strike') { S.strike = Number(e.target.value); if (!S.priceTouched) autoPrice(); render(); }
     else if (id === 't-tif') S.tif = e.target.value;
@@ -470,4 +472,129 @@
   });
   window.openTrade = openTrade;
   window.__tradeState = S; window.__paper = () => paper;
+
+
+  // ---------- screenshot upload (on-device OCR, never sent to the server) ----------
+  const readWrap = document.getElementById('tread');
+  function closeRead() { if (readWrap) { readWrap.hidden = true; readWrap.innerHTML = ''; } }
+  function fieldOrBlank(v) { return v == null || v === '' ? '' : String(v); }
+  function actionOptions(cur) {
+    const items = [['', '(not read)'], ...ACTIONS];
+    return items.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur || '') ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  }
+  function showReadStatus(msg, kind) {
+    closeRead();
+    readWrap.hidden = false;
+    readWrap.innerHTML = `<div class="tsheet-back" data-readclose></div><div class="tsheet tread">
+      <div class="ts-head"><b>Upload screenshot</b><button type="button" class="icon-btn" data-readclose>✕</button></div>
+      <p class="t-note">The image is read in this browser. It is not uploaded to a server.</p>
+      <p class="t-msg ${kind || ''}" id="t-read-status">${esc(msg)}</p>
+    </div>`;
+  }
+  function showReadResult(parsed, rawText) {
+    const p = parsed;
+    readWrap.hidden = false;
+    const extras = p.extras || {};
+    const extraRows = [];
+    if (extras.last != null) extraRows.push(['Last / mark', extras.last, 'last']);
+    if (extras.averageCost != null) extraRows.push(['Average cost', extras.averageCost, 'avg']);
+    if (extras.totalValue != null) extraRows.push(['Total value', extras.totalValue, null]);
+    readWrap.innerHTML = `<div class="tsheet-back" data-readclose></div><div class="tsheet tread">
+      <div class="ts-head"><b>Here's what I read</b><button type="button" class="icon-btn" data-readclose>✕</button></div>
+      <p class="t-note">Check these before applying. Unread fields were left blank. The screenshot stayed on this device.</p>
+      ${p.notes.length ? `<ul class="t-read-notes">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      <div class="t-read-grid">
+        <div class="fld"><label for="r-symbol">Symbol</label><input id="r-symbol" value="${esc(fieldOrBlank(p.symbol))}" autocapitalize="characters"></div>
+        <div class="fld"><label for="r-action">Action</label><select id="r-action" class="t-sel">${actionOptions(p.action)}</select></div>
+        <div class="fld"><label for="r-qty">Quantity</label><input id="r-qty" inputmode="numeric" value="${esc(fieldOrBlank(p.qty))}"></div>
+        <div class="fld"><label for="r-exp">Expiration</label><input id="r-exp" placeholder="YYYY-MM-DD" value="${esc(fieldOrBlank(p.exp))}"></div>
+        <div class="fld"><label for="r-strike">Strike</label><input id="r-strike" inputmode="decimal" value="${esc(fieldOrBlank(p.strike))}"></div>
+        <div class="fld"><label for="r-type">Call / Put</label><select id="r-type" class="t-sel">
+          <option value="" ${!p.type ? 'selected' : ''}>(not read)</option>
+          <option value="call" ${p.type === 'call' ? 'selected' : ''}>Call</option>
+          <option value="put" ${p.type === 'put' ? 'selected' : ''}>Put</option>
+        </select></div>
+        <div class="fld full"><label for="r-price">Price (only applied if you enter one)</label><input id="r-price" inputmode="decimal" placeholder="leave blank if not sure" value="${esc(fieldOrBlank(p.price))}"></div>
+      </div>
+      ${extraRows.length ? `<div class="t-read-extras"><div class="t-lab">Also read — not used as the order price unless you tap Use</div>${extraRows.map(([l,v,use]) => `<div class="t-extra-row"><span>${esc(l)}</span><b>${typeof v === 'number' ? '$' + v.toFixed(2) : esc(v)}</b>${use ? `<button type="button" data-useprice="${v}">Use as price</button>` : ''}</div>`).join('')}</div>` : ''}
+      <details class="t-raw"><summary>Raw text</summary><pre>${esc(rawText || p.raw || '')}</pre></details>
+      <div class="t-btns pv-btns"><button type="button" data-readclose>Cancel</button><button type="button" class="primary" id="r-apply">Apply</button></div>
+    </div>`;
+  }
+  async function handleScreenshot(file) {
+    showReadStatus('Reading screenshot in this browser. Nothing is uploaded.', '');
+    try {
+      if (typeof readTicketImage !== 'function') throw new Error('The on-device reader is not available.');
+      const { text } = await readTicketImage(file, (msg) => {
+        const el = document.getElementById('t-read-status');
+        if (el) el.textContent = msg;
+        else showReadStatus(msg, '');
+      });
+      if (typeof parseTicketText !== 'function') throw new Error('The screenshot parser is not available.');
+      const parsed = parseTicketText(text);
+      showReadResult(parsed, text);
+    } catch (err) {
+      showReadStatus((err && err.message) || 'Could not read that screenshot.', 'bad');
+    }
+  }
+  function draftFromPanel() {
+    const val = (id) => (document.getElementById(id)?.value || '').trim();
+    const qty = val('r-qty');
+    const strike = val('r-strike');
+    const price = val('r-price');
+    return {
+      symbol: val('r-symbol').toUpperCase(),
+      action: val('r-action') || null,
+      qty: qty === '' ? null : Number(qty),
+      exp: val('r-exp') || null,
+      strike: strike === '' ? null : Number(strike),
+      type: val('r-type') || null,
+      price: price === '' ? null : Number(price),
+    };
+  }
+  async function applyRead() {
+    const draft = draftFromPanel();
+    if (!draft.symbol) { S.msg = 'Enter a symbol before applying.'; S.msgKind = 'bad'; closeRead(); render(); return; }
+    closeRead();
+    S.msg = '';
+    S.priceTouched = draft.price != null && Number.isFinite(draft.price);
+    S.pending = { exp: draft.exp, strike: draft.strike };
+    await loadSymbol(draft.symbol);
+    const snapped = (typeof snapParsedToChain === 'function' ? snapParsedToChain : (x) => x)({
+      exp: draft.exp, strike: draft.strike, notes: [],
+    }, { expirations: S.exps?.expirations || [], strikes: S.chain?.strikes || [] });
+    if (snapped.exp && snapped.exp !== S.exp) {
+      S.exp = snapped.exp;
+      S.pending = { exp: snapped.exp, strike: snapped.strike ?? draft.strike };
+      await loadChain(true);
+    }
+    if (snapped.strike != null) S.strike = snapped.strike;
+    if (draft.action) S.action = draft.action;
+    if (draft.qty && draft.qty > 0) S.qty = draft.qty;
+    if (draft.type === 'call' || draft.type === 'put') S.type = draft.type;
+    if (draft.price != null && Number.isFinite(draft.price)) {
+      S.price = draft.price.toFixed(2);
+      S.priceTouched = true;
+    } else if (!S.priceTouched) {
+      autoPrice();
+    }
+    const bits = [];
+    if (snapped.notes?.length) bits.push(...snapped.notes);
+    else bits.push('Filled from the screenshot. This is still a practice ticket.');
+    if (draft.price == null) bits.push('No order price was applied from the screenshot; the ticket is using the current mid if one is available.');
+    S.msg = bits.join(' ');
+    S.msgKind = snapped.snappedExp || snapped.snappedStrike ? 'warn' : 'ok';
+    render();
+  }
+  readWrap.addEventListener('click', (e) => {
+    if (e.target.closest('[data-readclose]')) { closeRead(); return; }
+    const use = e.target.closest('[data-useprice]');
+    if (use) {
+      const inp = document.getElementById('r-price');
+      if (inp) inp.value = Number(use.dataset.useprice).toFixed(2);
+      return;
+    }
+    if (e.target.id === 'r-apply') applyRead();
+  });
+
 })();
