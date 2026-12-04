@@ -47,6 +47,7 @@
   let markTimer = 0;
 
   function midFromSide(s) {
+    if (globalThis.positionMark?.midFromSide) return globalThis.positionMark.midFromSide(s);
     if (!s) return null;
     if (s.bid != null && s.ask != null && Number.isFinite(s.bid) && Number.isFinite(s.ask)) {
       return Math.round(((s.bid + s.ask) / 2) * 100) / 100;
@@ -172,12 +173,33 @@
 
   function posStats(p) {
     const m = marks.get(posKey(p));
+    const side = m ? { bid: m.bid, ask: m.ask, last: m.last } : null;
+    const computed = globalThis.positionMark?.positionValue
+      ? globalThis.positionMark.positionValue(p, side)
+      : null;
+    if (computed) return { ...computed, delayed: true, error: computed.mark == null ? (m?.error || 'unavailable') : null };
     const mid = m && m.mid != null ? m.mid : null;
     const value = mid != null ? p.qty * mid * 100 : null;
     const cost = p.qty * p.avg * 100;
     const gl = value != null ? value - cost : null;
     const glPct = mid != null && p.avg ? ((mid - p.avg) / p.avg) * 100 : null;
-    return { mid, value, cost, gl, glPct, delayed: true, error: m?.error };
+    return { mark: mid, mid, value, cost, gl, glPct, delayed: true, error: m?.error };
+  }
+
+  function bidAskLine(s) {
+    const bid = s.bid != null ? usd(s.bid) : 'unavailable';
+    const ask = s.ask != null ? usd(s.ask) : 'unavailable';
+    return 'Bid ' + bid + ' · Ask ' + ask;
+  }
+
+  function markBlock(s) {
+    if (s.mark == null) {
+      const mid = s.mid != null ? 'Mid ' + usd(s.mid) : 'Mid unavailable';
+      return '<b class="sm"><span class="flat">unavailable</span> <span class="mark-note">delayed</span></b>'
+        + (s.basisLabel ? '<span class="mark-basis">' + esc(s.basisLabel) + '</span>' : '');
+    }
+    return '<b class="sm">' + usd(s.mark) + ' <span class="mark-note">delayed</span></b>'
+      + '<span class="mark-basis">' + esc(s.basisLabel || (s.basis === 'bid' ? 'Marked at bid' : s.basis === 'ask' ? 'Marked at ask' : 'Marked at last')) + '</span>';
   }
 
   function formValues() {
@@ -190,9 +212,6 @@
     const f = formValues();
     const cards = positions.map((p) => {
       const s = posStats(p);
-      const markLabel = s.mid != null
-        ? `${usd(s.mid)} <span class="mark-note">delayed mid</span>`
-        : '<span class="flat">unavailable</span> <span class="mark-note">delayed</span>';
       return `<article class="pos-card" data-id="${esc(p.id)}">
         <div class="pos-head">
           <div>
@@ -202,9 +221,10 @@
         </div>
         <div class="pos-grid">
           <div><span>AVG COST</span><b class="sm">${usd(p.avg)}</b></div>
-          <div><span>LIVE MARK</span><b class="sm">${markLabel}</b></div>
+          <div class="pos-mark"><span>MARK</span>${markBlock(s)}</div>
           <div><span>TOTAL VALUE</span><b>${s.value != null ? usd(s.value, 2) : 'unavailable'}</b></div>
           <div><span>GAIN / LOSS</span><b class="${glClass(s.gl)}">${s.gl != null ? usd(s.gl, 2) + '  ' + pct(s.glPct) : 'unavailable'}</b></div>
+          <div class="pos-quotes"><span class="mark-note">Mid ${s.mid != null ? usd(s.mid) : 'unavailable'} · ${esc(bidAskLine(s))}</span></div>
         </div>
         <div class="pos-actions">
           <button type="button" data-posedit="${esc(p.id)}">Edit</button>
@@ -226,10 +246,15 @@
         totalGl += s.gl;
       }
     }
+    const allStats = positions.map(posStats);
+    const basisLabel = globalThis.positionMark?.portfolioBasisLabel
+      ? globalThis.positionMark.portfolioBasisLabel(allStats)
+      : 'Marked at bid';
     const totals = positions.length ? `<div class="pos-totals">
       <div class="row"><span>Portfolio cost</span><b class="sm">${usd(totalCost)}</b></div>
       <div class="row"><span>Portfolio value ${missing ? '(marks missing for ' + missing + ')' : ''}</span><b>${missing === positions.length ? 'unavailable' : usd(totalVal)}</b></div>
-      <div class="row"><span>Total gain / loss</span><b class="${glClass(missing === positions.length ? null : totalGl)}">${missing === positions.length ? 'unavailable' : usd(totalGl) + '  ' + pct(totalCost ? (totalGl / totalCost) * 100 : null)}</b></div>
+      ${basisLabel && missing !== positions.length ? `<div class="row totals-basis"><span class="mark-basis">${esc(basisLabel)}</span></div>` : ''}
+      <div class="row"><span>Total gain / loss</span><b class="${glClass(missing === positions.length ? null : totalGl)}">${missing === positions.length ? 'unavailable' : usd(totalGl) + '  ' + pct(totalCost ? (totalGl / Math.abs(totalCost)) * 100 : null)}</b></div>
     </div>` : '';
 
     posEl.innerHTML = `<div class="desk-panel" role="dialog" aria-modal="true" aria-labelledby="pos-title">
@@ -239,7 +264,7 @@
         <span></span>
       </div>
       <div class="desk-scroll">
-        <p class="desk-banner">These are tracked by hand on this device. They are not synced to a brokerage. Live marks are delayed mid prices from the option chain, not a broker quote.</p>
+        <p class="desk-banner">These are tracked by hand on this device. They are not synced to a brokerage. Long positions are marked at the bid and short positions at the ask (conservative). The app's quotes are delayed about 15 minutes and can differ from your broker's live mark, which may be lower than the bid.</p>
         ${posMsg ? `<p class="t-msg" id="pos-msg">${esc(posMsg)}</p>` : ''}
         ${positions.length ? cards : '<p class="desk-empty">No positions yet. Add one below, or upload a Positions screenshot — nothing is prefilled.</p>'}
         ${totals}

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/parse-ticket.test.mjs"
+    "test": "node test/parse-ticket.test.mjs && node test/position-mark.test.mjs"
   },
   "engines": {
     "node": ">=18"
