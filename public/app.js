@@ -269,6 +269,7 @@ async function refresh() {
   renderTape(list);
   updateSourceNote(list);
   lastQuotes = new Map(list.map((q) => [q.symbol, q]));
+  document.dispatchEvent(new CustomEvent('ticker-quotes', { detail: { quotes: lastQuotes, market: data.market || null } }));
   if (openSymbol) {
     const q = lastQuotes.get(openSymbol);
     if (q) updateSheetQuote(q);
@@ -589,3 +590,29 @@ refresh().catch((err) => console.warn('initial refresh failed', err)).finally(sc
 
 window.__symbols = () => symbols;
 window.__openSymbol = () => openSymbol;
+
+
+const SCALE_KEY = 'ticker-text-scale';
+const TEXT_SCALES = [0.9, 1, 1.12, 1.24];
+function currentScale() {
+  const n = Number(localStorage.getItem(SCALE_KEY));
+  return TEXT_SCALES.includes(n) ? n : 1;
+}
+function applyTextScale(n) {
+  const v = TEXT_SCALES.includes(n) ? n : 1;
+  document.documentElement.style.setProperty('--text-scale', String(v));
+  localStorage.setItem(SCALE_KEY, String(v));
+  const smaller = document.getElementById('text-smaller');
+  const larger = document.getElementById('text-larger');
+  if (smaller) smaller.disabled = v <= TEXT_SCALES[0];
+  if (larger) larger.disabled = v >= TEXT_SCALES[TEXT_SCALES.length - 1];
+}
+applyTextScale(currentScale());
+document.getElementById('text-smaller')?.addEventListener('click', () => {
+  const i = TEXT_SCALES.indexOf(currentScale());
+  applyTextScale(TEXT_SCALES[Math.max(0, i - 1)]);
+});
+document.getElementById('text-larger')?.addEventListener('click', () => {
+  const i = TEXT_SCALES.indexOf(currentScale());
+  applyTextScale(TEXT_SCALES[Math.min(TEXT_SCALES.length - 1, i + 1)]);
+});

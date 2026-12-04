@@ -482,6 +482,15 @@
     const items = [['', '(not read)'], ...ACTIONS];
     return items.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur || '') ? 'selected' : ''}>${esc(l)}</option>`).join('');
   }
+  function posBtnLabel(p, extras) {
+    const qty = p.qty != null ? p.qty : '—';
+    const exp = p.exp ? fmtExp(p.exp) : '—';
+    const strike = p.strike != null ? '$' + p.strike : '—';
+    const typ = p.type === 'call' ? 'Call' : p.type === 'put' ? 'Put' : 'option';
+    const avg = extras && extras.averageCost != null ? '$' + Number(extras.averageCost).toFixed(2) : 'avg cost';
+    const sym = p.symbol || 'this contract';
+    return 'Add ' + qty + ' × ' + sym + ' ' + exp + ' ' + strike + ' ' + typ + ' @ ' + avg + ' to Your Positions';
+  }
   function showReadStatus(msg, kind) {
     closeRead();
     readWrap.hidden = false;
@@ -517,8 +526,13 @@
         <div class="fld full"><label for="r-price">Price (only applied if you enter one)</label><input id="r-price" inputmode="decimal" placeholder="leave blank if not sure" value="${esc(fieldOrBlank(p.price))}"></div>
       </div>
       ${extraRows.length ? `<div class="t-read-extras"><div class="t-lab">Also read — not used as the order price unless you tap Use</div>${extraRows.map(([l,v,use]) => `<div class="t-extra-row"><span>${esc(l)}</span><b>${typeof v === 'number' ? '$' + v.toFixed(2) : esc(v)}</b>${use ? `<button type="button" data-useprice="${v}">Use as price</button>` : ''}</div>`).join('')}</div>` : ''}
+      <div class="fld full"><label for="r-avg">Average cost (for Your Positions — uses Average cost, not last mark)</label><input id="r-avg" inputmode="decimal" value="${esc(fieldOrBlank(extras.averageCost))}"></div>
       <details class="t-raw"><summary>Raw text</summary><pre>${esc(rawText || p.raw || '')}</pre></details>
-      <div class="t-btns pv-btns"><button type="button" data-readclose>Cancel</button><button type="button" class="primary" id="r-apply">Apply</button></div>
+      <div class="t-btns pv-btns t-pos-btns">
+        <button type="button" data-readclose>Cancel</button>
+        <button type="button" class="primary" id="r-apply">Apply to practice ticket</button>
+        <button type="button" class="primary" id="r-add-position">${esc(posBtnLabel(p, extras))}</button>
+      </div>
     </div>`;
   }
   async function handleScreenshot(file) {
@@ -595,6 +609,39 @@
       return;
     }
     if (e.target.id === 'r-apply') applyRead();
+    if (e.target.id === 'r-add-position') addReadToPositions();
   });
+
+  function addReadToPositions() {
+    const draft = draftFromPanel();
+    const avgRaw = (document.getElementById('r-avg')?.value || '').trim();
+    const avg = avgRaw === '' ? null : Number(avgRaw);
+    if (typeof window.addTrackedPosition !== 'function') {
+      S.msg = 'Your Positions is not available.';
+      S.msgKind = 'bad';
+      render();
+      return;
+    }
+    const res = window.addTrackedPosition({
+      symbol: draft.symbol,
+      exp: draft.exp,
+      strike: draft.strike,
+      type: draft.type,
+      qty: draft.qty,
+      avg,
+    });
+    if (!res.ok) {
+      const notes = document.querySelector('.t-read-notes') || (() => {
+        const ul = document.createElement('ul');
+        ul.className = 't-read-notes';
+        const grid = document.querySelector('.t-read-grid');
+        grid?.parentNode.insertBefore(ul, grid);
+        return ul;
+      })();
+      notes.innerHTML = (res.errors || ['Could not add that position.']).map((n) => '<li>' + esc(n) + '</li>').join('');
+      return;
+    }
+    closeRead();
+  }
 
 })();
