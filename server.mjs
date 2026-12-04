@@ -347,6 +347,8 @@ function cnbcToQuote(q, requestedSymbol) {
     unit: isYield(symbol, rawLast) ? 'percent' : 'usd',
     currency: 'USD',
     marketStatus,
+    cnbcStatus: statusRaw,
+    cnbcExt: q.ExtendedMktQuote || null,
     source: 'CNBC',
     ...freshness(isRealtime, asOf),
   };
@@ -498,6 +500,121 @@ function mapCnbcRows(rows) {
   return map;
 }
 
+
+// ---- Extended hours (pre-market / after-hours) -------------------------------------------
+// While CNBC reports POST_MKT / PRE_MKT, its `last` is the extended-hours print and its
+// change fields are reset, so the regular-session close and change come from Nasdaq (primaryData).
+// If CNBC (ExtendedMktQuote) or Nasdaq (secondaryData) publish an explicit extended quote, use it.
+function parseNasdaqStamp(s) {
+  if (!s) return null;
+  const m = String(s).match(/([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})(?: (\d{1,2}):(\d{2}) ?([AP]M))?/);
+  if (!m) return null;
+  const months = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+  let h = m[4] ? Number(m[4]) % 12 : 0;
+  if (m[6] === 'PM') h += 12;
+  const wall = Date.UTC(Number(m[3]), months[m[1]], Number(m[2]), h, m[5] ? Number(m[5]) : 0);
+  const utc = easternWallMsToUtc(wall);
+  return utc == null ? null : new Date(utc);
+}
+
+async function nasdaqRegularAndExt(symbol) {
+  const hint = assetClassMemo.get(symbol) || (KNOWN_ETFS.has(symbol) ? 'etf' : 'stocks');
+  for (const ac of [hint, hint === 'etf' ? 'stocks' : 'etf']) {
+    const url = `https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=${ac}`;
+    const r = await fetchJson(url, {
+      origin: 'https://www.nasdaq.com',
+      referer: `https://www.nasdaq.com/market-activity/${ac === 'etf' ? 'etf' : 'stocks'}/${symbol.toLowerCase()}`,
+    });
+    const data = r.json?.data;
+    if (!r.ok || !data?.primaryData) continue;
+    assetClassMemo.set(symbol, ac);
+    const p = data.primaryData;
+    const s = data.secondaryData;
+    return {
+      close: parseNumber(p.lastSalePrice),
+      change: parseNumber(p.netChange),
+      changePct: parseNumber(p.percentageChange),
+      closeStamp: p.lastTradeTimestamp || null,
+      ext: s && parseNumber(s.lastSalePrice) != null ? {
+        price: parseNumber(s.lastSalePrice),
+        change: parseNumber(s.netChange),
+        changePct: parseNumber(s.percentageChange),
+        asOf: parseNasdaqStamp(s.lastTradeTimestamp),
+        isRealTime: s.isRealTime === true,
+      } : null,
+      marketStatus: data.marketStatus || null,
+    };
+  }
+  return null;
+}
+
+function extKind(status) {
+  if (/PRE/i.test(status)) return 'PRE';
+  if (/POST|AFTER/i.test(status)) return 'AH';
+  return null;
+}
+
+async function applyExtendedHours(quotes) {
+  const targets = quotes.filter((q) => q.ok && q.source === 'CNBC' && extKind(q.cnbcStatus) && !aliasOf(q.symbol));
+  // Crypto / futures / yields trade (nearly) around the clock: no pre/post concept, leave untouched.
+  await Promise.all(targets.map(async (q) => {
+    const kind = extKind(q.cnbcStatus);
+    const nq = await cached(`nq-ext:${q.symbol}`, 8000, () => nasdaqRegularAndExt(q.symbol));
+    const cnbcPrice = q.price;
+    const cnbcAsOf = q.asOf;
+    const cnbcLive = !q.delayed;
+    let ext = null;
+    const ce = q.cnbcExt;
+    if (ce && parseNumber(ce.last) != null) {
+      ext = {
+        price: parseNumber(ce.last),
+        change: parseNumber(ce.change),
+        changePct: parseNumber(ce.change_pct),
+        asOf: parseCnbcDate(ce.last_time),
+        live: String(ce.realTime ?? 'true') === 'true',
+        source: 'CNBC',
+      };
+    } else if (nq?.ext) {
+      ext = { ...nq.ext, live: nq.ext.isRealTime, source: 'Nasdaq' };
+    } else {
+      ext = { price: cnbcPrice, change: null, changePct: null, asOf: cnbcAsOf ? new Date(cnbcAsOf) : null, live: cnbcLive, source: 'CNBC' };
+    }
+    if (nq && nq.close != null) {
+      // Regular-session close/change are the headline numbers; extended price is shown beside them.
+      if (ext.change == null && ext.price != null) {
+        ext.change = round4(ext.price - nq.close);
+        ext.changePct = nq.close ? (ext.change / nq.close) * 100 : null;
+      }
+      q.price = nq.close;
+      q.change = nq.change;
+      q.changePct = nq.changePct;
+      q.previousClose = nq.change != null ? round4(nq.close - nq.change) : q.previousClose;
+      q.session = 'regular-close';
+      q.closeLabel = nq.closeStamp ? `CLOSE · ${nq.closeStamp.replace(/, \d{4}.*$/, '')}` : 'CLOSE';
+      q.freshness = 'close';
+      q.delayed = true;
+      q.asOf = null;
+      q.asOfLabel = null;
+      q.source = 'CNBC · Nasdaq';
+    } else {
+      // Could not get the regular close: keep CNBC's last, but say it is an extended-hours print.
+      q.session = 'extended-only';
+      q.change = null;
+      q.changePct = null;
+    }
+    q.ext = {
+      kind,
+      price: ext.price,
+      change: ext.change,
+      changePct: ext.changePct,
+      freshness: ext.live && ext.asOf && Date.now() - ext.asOf.getTime() < 5 * 60_000 ? 'live' : 'last-print',
+      asOf: ext.asOf ? ext.asOf.toISOString() : null,
+      asOfLabel: formatPT(ext.asOf, true),
+      source: ext.source,
+    };
+  }));
+}
+
 export async function getQuotes(requested) {
   const unique = [];
   const seen = new Set();
@@ -555,6 +672,9 @@ export async function getQuotes(requested) {
       quotes.push(emptyQuote(s, 'unavailable', tried));
     }
 
+    await applyExtendedHours(quotes);
+    for (const q of quotes) { delete q.cnbcExt; }
+
     return {
       ok: quotes.some((q) => q.ok),
       quotes,
@@ -584,6 +704,12 @@ async function nasdaqChart(symbol, assetClass) {
   if (!points.length) {
     const msg = r.json?.status?.bCodeMessage?.[0]?.errorMessage || r.reason || `HTTP ${r.status}`;
     return { ok: false, reason: msg };
+  }
+  const etFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  for (const pt of points) {
+    const parts = etFmt.formatToParts(new Date(pt.t));
+    const mins = Number(parts.find((x) => x.type === 'hour').value) * 60 + Number(parts.find((x) => x.type === 'minute').value);
+    pt.x = mins < 570 || mins >= 960 ? 1 : 0; // x=1 marks pre-market / after-hours
   }
   return {
     ok: true,
@@ -713,6 +839,122 @@ export async function getChart(raw) {
   });
 }
 
+
+// ---- Options chain (Nasdaq, keyless) -------------------------------------------------------
+const MONTHS = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
+const NASDAQ_OPT_HEADERS = (sym, ac) => ({
+  origin: 'https://www.nasdaq.com',
+  referer: `https://www.nasdaq.com/market-activity/${ac === 'etf' ? 'etf' : 'stocks'}/${sym.toLowerCase()}/option-chain`,
+  accept: 'application/json',
+});
+
+function parseGroupDate(label) {
+  const m = String(label || '').match(/^([A-Za-z]+) (\d{1,2}), (\d{4})$/);
+  if (!m || !MONTHS[m[1].toLowerCase()]) return null;
+  return `${m[3]}-${String(MONTHS[m[1].toLowerCase()]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
+}
+
+function optionsSupported(symbol) {
+  return !aliasOf(symbol) && /^[A-Z]{1,5}$/.test(symbol);
+}
+
+function etToday() {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const g = (k) => parts.find((x) => x.type === k).value;
+  return { ymd: `${g('year')}-${g('month')}-${g('day')}`, mins: Number(g('hour')) * 60 + Number(g('minute')) };
+}
+
+async function nasdaqChainRaw(symbol, query) {
+  const hint = assetClassMemo.get(symbol) || (KNOWN_ETFS.has(symbol) ? 'etf' : 'stocks');
+  const tried = [];
+  for (const ac of [hint, hint === 'etf' ? 'stocks' : 'etf']) {
+    const url = `https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/option-chain?assetclass=${ac}&limit=10000&${query}&excode=oprac&callput=callput&type=all`;
+    const r = await fetchJson(url, NASDAQ_OPT_HEADERS(symbol, ac));
+    const rows = r.json?.data?.table?.rows;
+    if (r.ok && Array.isArray(rows) && rows.length) {
+      assetClassMemo.set(symbol, ac);
+      return { ok: true, data: r.json.data, rows };
+    }
+    tried.push(`Nasdaq ${ac}: ${r.json?.status?.bCodeMessage?.[0]?.errorMessage || r.reason || 'no rows (HTTP ' + r.status + ')'}`);
+  }
+  return { ok: false, tried };
+}
+
+export async function getExpirations(raw) {
+  const s = normalizeSymbol(raw);
+  if (!optionsSupported(s)) return { ok: false, symbol: s, error: 'unavailable', reason: 'No listed options for this symbol.' };
+  return cached(`optexp:${s}`, 300_000, async () => {
+    const r = await nasdaqChainRaw(s, 'fromdate=all&todate=undefined&money=at');
+    if (!r.ok) return { ok: false, symbol: s, error: 'unavailable', sourcesTried: r.tried };
+    const today = etToday();
+    const set = new Set();
+    for (const row of r.rows) {
+      const d = parseGroupDate(row.expirygroup);
+      if (!d) continue;
+      // Skip dates already expired (today's contracts are gone after the 4:00 PM ET close).
+      if (d < today.ymd || (d === today.ymd && today.mins >= 16 * 60 + 15)) continue;
+      set.add(d);
+    }
+    const expirations = [...set].sort().map((date) => {
+      const [y, m, d] = date.split('-').map(Number);
+      const label = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+      return { date, label };
+    });
+    const last = String(r.data.lastTrade || '').match(/\$([\d,.]+)/);
+    return {
+      ok: expirations.length > 0,
+      symbol: s,
+      underlying: { last: last ? parseNumber(last[1]) : null, text: r.data.lastTrade || null },
+      expirations,
+      source: 'Nasdaq option chain',
+      fetchedAt: new Date().toISOString(),
+      fetchedAtLabel: formatPT(new Date(), true),
+    };
+  });
+}
+
+function optSide(row, p) {
+  return {
+    bid: parseNumber(row[`${p}_Bid`]),
+    ask: parseNumber(row[`${p}_Ask`]),
+    last: parseNumber(row[`${p}_Last`]),
+    change: parseNumber(row[`${p}_Change`]),
+    volume: parseNumber(row[`${p}_Volume`]),
+    openInterest: parseNumber(row[`${p}_Openinterest`]),
+  };
+}
+
+export async function getChain(raw, exp) {
+  const s = normalizeSymbol(raw);
+  if (!optionsSupported(s)) return { ok: false, symbol: s, error: 'unavailable', reason: 'No listed options for this symbol.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(exp || ''))) return { ok: false, symbol: s, error: 'Invalid expiration.' };
+  return cached(`optchain:${s}:${exp}`, 15_000, async () => {
+    const r = await nasdaqChainRaw(s, `fromdate=${exp}&todate=${exp}&money=all`);
+    if (!r.ok) return { ok: false, symbol: s, expiration: exp, error: 'unavailable', sourcesTried: r.tried };
+    const strikes = [];
+    for (const row of r.rows) {
+      const strike = parseNumber(row.strike);
+      if (strike == null) continue;
+      const m = String(row.drillDownURL || '').match(/---(\d{6}[cp]\d{8})$/i);
+      strikes.push({ strike, contractRoot: m ? m[1].toUpperCase().replace(/[CP](\d{8})$/, '') : null, call: optSide(row, 'c'), put: optSide(row, 'p') });
+    }
+    strikes.sort((a, b) => a.strike - b.strike);
+    const last = String(r.data.lastTrade || '').match(/\$([\d,.]+)/);
+    return {
+      ok: strikes.length > 0,
+      symbol: s,
+      expiration: exp,
+      underlying: { last: last ? parseNumber(last[1]) : null, text: r.data.lastTrade || null },
+      strikes,
+      source: 'Nasdaq option chain (composite)',
+      freshness: 'delayed',
+      freshnessNote: 'Nasdaq does not publish a quote timestamp for options; treat as delayed (typically ~15 min) and, when the market is closed, as the last published quote.',
+      fetchedAt: new Date().toISOString(),
+      fetchedAtLabel: formatPT(new Date(), true),
+    };
+  });
+}
+
 async function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/') rel = '/index.html';
@@ -757,6 +999,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/market') {
       send(res, 200, { ok: true, market: marketSession() });
+      return;
+    }
+    if (url.pathname === '/api/options/expirations') {
+      const result = await getExpirations(url.searchParams.get('symbol'));
+      send(res, 200, result);
+      return;
+    }
+    if (url.pathname === '/api/options/chain') {
+      const result = await getChain(url.searchParams.get('symbol'), url.searchParams.get('exp'));
+      send(res, 200, result);
       return;
     }
     const chartMatch = url.pathname.match(/^\/api\/chart\/(.+)$/);

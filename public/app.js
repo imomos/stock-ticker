@@ -117,8 +117,22 @@ function formatVolume(v) {
   return String(Math.round(v));
 }
 
+function extText(q) {
+  if (!q?.ext || q.ext.price == null) return '';
+  const e = q.ext;
+  const chg = e.change != null ? ` ${formatChange(q, e.change)} ${formatPct(e.changePct)}` : '';
+  return `${e.kind} ${formatPrice(q, e.price)}${chg}`;
+}
+
+function extFresh(q) {
+  const e = q?.ext;
+  if (!e) return '';
+  return `${e.freshness === 'live' ? 'LIVE' : 'LAST PRINT'}${e.asOfLabel ? ' · ' + e.asOfLabel : ''}`;
+}
+
 function freshnessLabel(q) {
   if (!q || !q.ok) return '';
+  if (q.session === 'regular-close' && q.closeLabel) return q.closeLabel;
   const kind = q.freshness === 'live' && !q.delayed ? 'LIVE' : 'DELAYED';
   const when = q.asOfLabel || '';
   return when ? `${kind} · ${when}` : kind;
@@ -159,6 +173,7 @@ function rowHtml(q) {
     <td class="num col-price">
       <span class="price">${price}</span>
       ${fresh ? `<span class="fresh ${freshClass}">${escapeHtml(fresh)}</span>` : ''}
+      ${q.ext && q.ext.price != null ? `<span class="ext ${direction(q.ext.change)}"><b>${q.ext.kind}</b> ${formatPrice(q, q.ext.price)}${q.ext.change != null ? ' ' + formatChange(q, q.ext.change) + ' ' + formatPct(q.ext.changePct) : ''}<i>${escapeHtml(extFresh(q))}</i></span>` : ''}
     </td>
     <td class="num col-chg chg">${chg}</td>
     <td class="num col-pct pct">${pct}</td>
@@ -207,7 +222,7 @@ function tapeItem(q) {
     return `<span class="tape-item na"><span class="sym">${escapeHtml(q.symbol)}</span> unavailable</span>`;
   }
   const dir = direction(q.change);
-  return `<span class="tape-item ${dir}" data-sym="${escapeAttr(q.symbol)}"><span class="sym">${escapeHtml(q.symbol)}</span><span class="px">${formatPrice(q)}</span><span class="chg">${formatChange(q)} ${formatPct(q.changePct)}</span></span>`;
+  return `<span class="tape-item ${dir}" data-sym="${escapeAttr(q.symbol)}"><span class="sym">${escapeHtml(q.symbol)}</span><span class="px">${formatPrice(q)}</span><span class="chg">${formatChange(q)} ${formatPct(q.changePct)}</span>${q.ext && q.ext.price != null ? `<span class="tape-ext ${direction(q.ext.change)}"><b>${q.ext.kind}</b> ${formatPrice(q, q.ext.price)}${q.ext.change != null ? ' ' + formatChange(q, q.ext.change) : ''}</span>` : ''}</span>`;
 }
 
 function renderTape(list) {
@@ -225,11 +240,15 @@ function updateSourceNote(list) {
   }
   const sources = [...new Set(ok.map((q) => q.source).filter(Boolean))];
   const live = ok.filter((q) => q.freshness === 'live' && !q.delayed).length;
-  const delayed = ok.length - live;
+  const closed = ok.filter((q) => q.freshness === 'close').length;
+  const delayed = ok.length - live - closed;
   const bits = [];
   if (sources.length) bits.push('Source: ' + sources.join(', '));
   if (live) bits.push(live + ' live');
+  if (closed) bits.push(closed + ' at regular close');
   if (delayed) bits.push(delayed + ' delayed');
+  const withExt = ok.filter((q) => q.ext && q.ext.price != null);
+  if (withExt.length) bits.push(`${withExt[0].ext.kind} prices on ${withExt.length} (regular close shown first)`);
   bits.push('timestamps in PT');
   sourceNoteEl.textContent = bits.join(' · ');
 }
@@ -344,6 +363,16 @@ function updateSheetQuote(q) {
   const dir = direction(q.change);
   sheetPrice.className = 'sheet-price ' + dir;
   sheetPrice.textContent = `${formatPrice(q)}  ${formatChange(q)}  ${formatPct(q.changePct)}`;
+  const sx = document.getElementById('sheet-ext');
+  if (sx) {
+    if (q.ext && q.ext.price != null) {
+      sx.className = 'sheet-ext ' + direction(q.ext.change);
+      sx.textContent = `${extText(q)} · ${extFresh(q)}`;
+      sx.hidden = false;
+    } else {
+      sx.hidden = true;
+    }
+  }
   renderStats(q, chartMeta);
 }
 
@@ -355,6 +384,7 @@ function renderStats(q, chart) {
     ['LOW', q?.ok ? formatPrice(q, q.low) : '—'],
     ['VOLUME', q?.ok ? formatVolume(q.volume) : '—'],
     ['FRESHNESS', q?.ok ? freshnessLabel(q) : 'unavailable'],
+    ...(q?.ok && q.ext && q.ext.price != null ? [[q.ext.kind === 'PRE' ? 'PRE-MARKET' : 'AFTER HOURS', extText(q).replace(/^(AH|PRE) /, '')]] : [['EXTENDED HRS', q?.ok && q.session ? 'none reported' : (q?.ok ? 'n/a (not in pre/post session)' : '—')]]),
     ['SOURCE', [q?.source, chart?.source].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || '—'],
   ];
   statsEl.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
@@ -459,6 +489,8 @@ function drawChart(points, meta) {
     ctx.setLineDash([]);
   }
 
+  const last = points[points.length - 1];
+  // Fill under the line
   ctx.beginPath();
   points.forEach((pt, i) => {
     const x = xOf(pt.t);
@@ -466,16 +498,27 @@ function drawChart(points, meta) {
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = '#ffcc00';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  const last = points[points.length - 1];
   ctx.lineTo(xOf(last.t), h - pad.b);
   ctx.lineTo(xOf(points[0].t), h - pad.b);
   ctx.closePath();
   ctx.fillStyle = 'rgba(255, 204, 0, 0.08)';
   ctx.fill();
+  // Line: bright yellow for the regular session, dim for pre-market / after-hours
+  let hasExt = false;
+  for (let i = 1; i < points.length; i++) {
+    const ext = points[i].x === 1;
+    if (ext) hasExt = true;
+    ctx.beginPath();
+    ctx.moveTo(xOf(points[i - 1].t), yOf(points[i - 1].p));
+    ctx.lineTo(xOf(points[i].t), yOf(points[i].p));
+    ctx.strokeStyle = ext ? '#8a6d00' : '#ffcc00';
+    ctx.lineWidth = ext ? 1.2 : 1.6;
+    ctx.stroke();
+  }
+  if (hasExt) {
+    ctx.fillStyle = '#8a6d00';
+    ctx.fillText('dim = pre-market / after-hours', w - pad.r - 168, pad.t - 4);
+  }
 
   ctx.fillStyle = '#ffcc00';
   ctx.beginPath();
@@ -543,3 +586,6 @@ document.addEventListener('visibilitychange', () => {
 clockNow();
 setInterval(clockNow, 1000);
 refresh().catch((err) => console.warn('initial refresh failed', err)).finally(schedulePoll);
+
+window.__symbols = () => symbols;
+window.__openSymbol = () => openSymbol;

@@ -439,3 +439,21 @@ canvas {
   .tape-track { animation: none; transform: none; flex-wrap: wrap; width: auto; }
   tr.flash-up, tr.flash-down { animation: none; }
 }
+
+.ext { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; margin-top: 2px; }
+.ext b { color: var(--amber); letter-spacing: 0.08em; margin-right: 4px; }
+.ext i { display: block; font-style: normal; font-weight: 400; font-size: 9px; color: var(--muted); letter-spacing: 0.04em; }
+.ext.up { color: var(--green); } .ext.down { color: var(--red); } .ext.flat { color: var(--muted); }
+.tape-ext { font-size: 12px; padding-left: 8px; border-left: 1px dashed var(--amber-soft); }
+.tape-ext b { color: var(--amber); }
+.tape-ext.up { color: var(--green); } .tape-ext.down { color: var(--red); } .tape-ext.flat { color: var(--muted); }
+.sheet-ext { font-size: 14px; font-weight: 700; margin: -8px 0 12px; }
+.sheet-ext.up { color: var(--green); } .sheet-ext.down { color: var(--red); } .sheet-ext.flat { color: var(--muted); }
+.trade-open { font-family: inherit; font-weight: 700; letter-spacing: 0.1em; font-size: 12px; background: #000; color: var(--amber); border: 1px solid var(--amber); padding: 8px 12px; cursor: pointer; margin: 0 0 12px; }
+.trade-open:active { background: #161400; }
+.head-trade { margin: 0 0 0 4px; padding: 3px 10px; }
+@media (max-width: 700px) {
+  .top { flex-wrap: wrap; gap: 8px 10px; }
+  .clock { margin-left: 0; flex-basis: 100%; order: 5; }
+  .head-trade { margin-left: auto; }
+}

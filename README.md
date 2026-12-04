@@ -28,7 +28,9 @@ PORT=3000 npm start
 - A scrolling tape runs across the top. The table is the watchlist.
 - Default symbols: SPY, QQQ, DIA, TSLA, NVDA, AAPL, MSFT, AMZN, META, GOOGL, ASTS, BTC-USD, CL=F (WTI crude), and ^TNX (10-year yield).
 - Add a symbol in the box and press ADD. Remove one with ×. The list is saved in this browser only (`localStorage`). RESET restores the defaults.
-- Tap a symbol for an intraday chart and basic stats.
+- Tap a symbol for an intraday chart and basic stats. Pre-market / after-hours stretches of the Nasdaq-sourced charts are drawn in a dimmer yellow.
+- **After-hours / pre-market (AH / PRE):** when CNBC reports the symbol in a pre- or post-market session, the table, the tape, and the chart sheet show the regular-session close and change first, then the extended-hours price and change tagged `AH` or `PRE` with its timestamp (PT). Crypto, crude, and the 10-year yield have no pre/post session and show no AH line.
+- **Options practice ticket (TRADE button, or TRADE OPTIONS in a symbol's sheet):** a paper-only order ticket modeled on a brokerage ticket: strategy, action (buy/sell to open/close, plus "Close your positions"), quantity, real expiration and strike dropdowns, call/put toggle, bid/mid/ask chips that fill the price, order types (market, limit, stop loss, stop limit, trailing stop, trailing stop limit), time in force, estimated value/proceeds, Save and Preview (with max loss and breakeven). Confirming records a **paper** position in this browser's `localStorage` (start: $10,000). Nothing is sent to any broker; there is no brokerage connection.
 - The US equities session label (OPEN, PRE-MARKET, AFTER HOURS, CLOSED) is computed in Pacific Time, including weekends and the listed US market holidays.
 
 ### Install as a home-screen app
@@ -46,6 +48,12 @@ Quotes are proxied through this app’s tiny Node server so the browser never ta
 4. **Yahoo Finance chart/quote endpoints** (last-resort fallback, the same style of URL the options-practice app on this box used). Yahoo may rate-limit; when it does, the app still serves CNBC/Nasdaq/CoinGecko data and will not fill in fake prices.
 
 Refresh is every 5 seconds while the tab is visible (30 seconds if the tab is hidden). The server caches quotes for about 4 seconds.
+
+### Options data and practice-fill rules
+
+- Option chains come from Nasdaq's public option-chain endpoint (composite quotes), proxied by `/api/options/expirations` and `/api/options/chain`. It publishes no quote timestamp, so quotes are labeled **DELAYED** with the time this server fetched them (PT). When the market is closed they are the last published bid/ask. If a bid, ask, or whole chain is missing, the ticket says **unavailable**; no numbers are made up.
+- Practice fills are simulated: market orders fill at the ask (buy) or bid (sell); a limit order fills at your limit if it is inside the bid–ask range or better, otherwise it is saved as a working practice order that is **not** auto-filled. Stop and trailing orders are saved but never auto-trigger. No fees or commissions; short positions reserve strike x 100 x contracts as collateral.
+- Symbols with no listed options (BTC-USD, CL=F, ^TNX) show **unavailable** in the ticket.
 
 ## Notes
 

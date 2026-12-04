@@ -20,6 +20,7 @@
   <header class="top">
     <div class="brand">TICKER</div>
     <div id="market-status" class="status status-unknown" aria-live="polite">—</div>
+    <button type="button" id="trade-btn" class="trade-open head-trade">TRADE</button>
     <div id="clock" class="clock"></div>
   </header>
 
@@ -68,6 +69,8 @@
         <button type="button" id="sheet-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
       <p id="sheet-price" class="sheet-price">—</p>
+      <p id="sheet-ext" class="sheet-ext" hidden></p>
+      <button type="button" id="sheet-trade" class="trade-open">TRADE OPTIONS · PRACTICE</button>
       <div class="chart-wrap">
         <canvas id="chart" width="800" height="360" aria-label="Intraday price chart"></canvas>
         <p id="chart-empty" class="chart-empty hidden">Chart unavailable</p>
@@ -77,6 +80,11 @@
     </div>
   </div>
 
+  <div id="trade" class="trade" hidden></div>
+  <div id="tsheet" class="tsheet-wrap" hidden></div>
+
+  <link rel="stylesheet" href="/trade.css">
   <script src="/app.js" defer></script>
+  <script src="/trade.js" defer></script>
 </body>
 </html>
